@@ -11,6 +11,12 @@ ENV/
 dist/
 build/
 .pytest_cache/
+alembic/versions/
+alembic/env.py
+alembic/script.py.mako
+alembic/README
+alembic/alembic.ini
+alembic/versions/
 
 # IDE
 .vscode/

@@ -1,8 +1,9 @@
 import logging
-from fastapi import FastAPI, Depends
+from fastapi import FastAPI, Depends, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from fastapi.exceptions import RequestValidationError
 import os
 
 from app.database import engine, Base
@@ -16,7 +17,11 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 # Create tables
-Base.metadata.create_all(bind=engine)
+try:
+    Base.metadata.create_all(bind=engine)
+    logger.info("Database tables initialized successfully")
+except Exception as e:
+    logger.error(f"Failed to initialize database tables: {e}")
 
 # Initialize FastAPI app
 app = FastAPI(
@@ -40,6 +45,31 @@ def health_check():
     logger.info("Health check endpoint called")
     return {"status": "healthy", "service": "task-api"}
 
+# Global exception handlers
+@app.exception_handler(RequestValidationError)
+async def validation_exception_handler(request: Request, exc: RequestValidationError):
+    logger.error(f"Validation error on {request.url}: {exc.errors()}")
+    # Convert validation errors to JSON-serializable format
+    errors = []
+    for error in exc.errors():
+        errors.append({
+            "loc": list(error.get("loc", [])),
+            "msg": error.get("msg", ""),
+            "type": error.get("type", "")
+        })
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "Validation error", "errors": errors}
+    )
+
+@app.exception_handler(Exception)
+async def general_exception_handler(request: Request, exc: Exception):
+    logger.error(f"Unhandled error on {request.url}: {exc}", exc_info=True)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error"}
+    )
+
 # Include routes
 app.include_router(users.router, prefix="/api/auth", tags=["auth"])
 app.include_router(tasks.router, prefix="/api/tasks", tags=["tasks"])
@@ -48,6 +78,8 @@ app.include_router(tasks.router, prefix="/api/tasks", tags=["tasks"])
 FRONTEND_DIR = os.path.join(os.path.dirname(__file__), "../frontend")
 if os.path.exists(FRONTEND_DIR):
     app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
+else:
+    logger.warning(f"Frontend directory not found at {FRONTEND_DIR}")
 
 # Serve index.html for root path
 @app.get("/")
